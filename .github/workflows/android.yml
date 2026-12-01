@@ -1,88 +1,241 @@
+
 name: Build Android Update APK
+
 on:
   workflow_dispatch:
   push:
-    branches: [ "main", "master" ]
+    branches:
+      - main
+      - master
 
 permissions:
   contents: read
 
 jobs:
   build:
+    name: Build Habib Adventure 3D
     runs-on: ubuntu-22.04
+
     env:
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
+
       ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
       ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-    steps:
-      - uses: actions/checkout@v4
 
-      - uses: actions/setup-java@v4
+      GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ github.workspace }}/release.keystore
+      GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEY_ALIAS }}
+      GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+
+    steps:
+
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Setup Java 17
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
 
-      # Do not use android-actions/setup-android here: its default package
-      # list may request the obsolete SDK package named "tools".
-      - name: Install Android SDK packages
+      - name: Install Android SDK
         shell: bash
         run: |
           set -euo pipefail
+
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+
           if [ ! -x "$SDKMANAGER" ]; then
-            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -n 1)"
+            echo "Searching for sdkmanager..."
+
+            SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" \
+              -type f -name sdkmanager | sort -V | tail -n 1)"
           fi
-          if [ -z "${SDKMANAGER:-}" ] || [ ! -x "$SDKMANAGER" ]; then
-            echo "sdkmanager was not found in the runner Android SDK installation"
+
+          if [ -z "$SDKMANAGER" ] || [ ! -x "$SDKMANAGER" ]; then
+            echo "ERROR: sdkmanager not found"
             exit 1
           fi
-          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --install \
+
+          yes | "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --licenses || true
+
+          "$SDKMANAGER" \
+            --sdk_root="$ANDROID_HOME" \
+            --install \
             "platform-tools" \
             "platforms;android-34" \
-            "build-tools;34.0.0"
+            "build-tools;34.0.0" \
+            "cmdline-tools;latest" \
+            "cmake;3.10.2.4988404" \
+            "ndk;23.2.8568313"
 
-      - name: Download Godot
+          echo "ANDROID SDK installation completed"
+
+          test -d "$ANDROID_HOME/platform-tools"
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -d "$ANDROID_HOME/ndk/23.2.8568313"
+
+      - name: Verify Java and Android SDK
         run: |
           set -euo pipefail
+
+          java -version
+
+          echo "JAVA_HOME=$JAVA_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+
+          test -x "$JAVA_HOME/bin/java"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+
+          "$ANDROID_HOME/platform-tools/adb" version
+
+      - name: Download Godot 4.3
+        shell: bash
+        run: |
+          set -euo pipefail
+
           V=4.3
+
           URL="https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_linux.x86_64.zip"
+
           mkdir -p godot-bin
-          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
-            "$URL" --output godot.zip
+
+          curl --fail --location \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            "$URL" \
+            --output godot.zip
+
           unzip -q godot.zip -d godot-bin
-          BIN="$(find godot-bin -type f -name 'Godot*' | head -n 1)"
-          test -n "$BIN"
+
+          BIN="$(find godot-bin -type f \
+            -name 'Godot_v4.3-stable_linux.x86_64' | head -n 1)"
+
+          if [ -z "$BIN" ]; then
+            echo "ERROR: Godot executable not found"
+            exit 1
+          fi
+
           chmod +x "$BIN"
+
           echo "GODOT_BIN=$BIN" >> "$GITHUB_ENV"
 
-      - name: Install export templates
+          echo "Godot downloaded successfully"
+
+      - name: Install Godot Android Export Templates
+        shell: bash
         run: |
           set -euo pipefail
+
           V=4.3
-          mkdir -p ~/.local/share/godot/export_templates/${V}.stable
+
           URL="https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_export_templates.tpz"
-          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
-            "$URL" --output templates.tpz
+
+          mkdir -p ~/.local/share/godot/export_templates/${V}.stable
+
+          curl --fail --location \
+            --retry 5 \
+            --retry-all-errors \
+            --retry-delay 3 \
+            "$URL" \
+            --output templates.tpz
+
+          mkdir -p templates
+
           unzip -q templates.tpz -d templates
-          cp -r templates/templates/* ~/.local/share/godot/export_templates/${V}.stable/
 
-      - name: Prepare persistent app signing
-        run: python3 scripts/prepare_release.py
+          cp -r templates/templates/* \
+            ~/.local/share/godot/export_templates/${V}.stable/
 
-      - name: Import project
-        run: '"$GODOT_BIN" --headless --editor --path . --quit'
+          test -f ~/.local/share/godot/export_templates/${V}.stable/android_release.apk
 
-      - name: Export signed update APK
+          echo "Export templates installed"
+
+      - name: Prepare Android Signing
+        shell: bash
         run: |
           set -euo pipefail
+
+          python3 scripts/prepare_release.py
+
+          test -s release.keystore
+
+          keytool -list \
+            -keystore release.keystore \
+            -storepass "$ANDROID_KEYSTORE_PASSWORD" \
+            -alias "$ANDROID_KEY_ALIAS"
+
+          echo "Android signing configuration verified"
+
+      - name: Import Godot Project
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          "$GODOT_BIN" \
+            --headless \
+            --editor \
+            --path . \
+            --quit
+
+      - name: Check Android Export Configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          echo "Checking Android SDK..."
+
+          test -d "$ANDROID_HOME/build-tools/34.0.0"
+          test -d "$ANDROID_HOME/platforms/android-34"
+          test -d "$ANDROID_HOME/ndk/23.2.8568313"
+          test -d "$ANDROID_HOME/cmake/3.10.2.4988404"
+
+          echo "Checking release keystore..."
+
+          test -s release.keystore
+
+          echo "Checking export preset..."
+
+          grep -q 'name="Android"' export_presets.cfg
+          grep -q 'platform="Android"' export_presets.cfg
+
+          echo "All preliminary checks passed"
+
+      - name: Export Signed Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
           mkdir -p build
-          "$GODOT_BIN" --headless --path . --export-release "Android" build/Habib-Adventure-3D.apk
+
+          "$GODOT_BIN" \
+            --headless \
+            --verbose \
+            --path . \
+            --export-release \
+            "Android" \
+            build/Habib-Adventure-3D.apk
+
           test -s build/Habib-Adventure-3D.apk
 
-      - uses: actions/upload-artifact@v4
+          echo "APK export completed"
+
+      - name: Verify APK
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          ls -lh build/Habib-Adventure-3D.apk
+
+          file build/Habib-Adventure-3D.apk
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
           name: Habib-Adventure-3D-Android-v${{ github.run_number }}
           path: build/Habib-Adventure-3D.apk
