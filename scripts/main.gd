@@ -6,19 +6,25 @@ var hud: CanvasLayer
 var collected := 0
 var total_crystals := 5
 var finished := false
+var save_path := "user://habib_adventure_save.cfg"
 
 func _ready():
     _environment()
     _island()
+    _scenic_details()
     _ruins()
+    _load_progress()
     _collectibles()
     _portal()
     _make_player()
     _make_hud()
+    hud.update_progress(collected, total_crystals)
     var sun = DirectionalLight3D.new()
     sun.rotation_degrees = Vector3(-48, -32, 0)
-    sun.light_energy = 1.25
+    sun.light_energy = 1.45
+    sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
     sun.shadow_enabled = true
+    sun.shadow_bias = 0.035
     add_child(sun)
 
 func _environment():
@@ -34,12 +40,17 @@ func _environment():
     sky.sky_material = sm
     e.sky = sky
     e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+    e.tonemap_exposure = 1.08
+    e.glow_enabled = true
+    e.glow_intensity = 0.55
+    e.glow_bloom = 0.08
     e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
     e.ambient_light_color = Color(0.62,0.72,0.82)
     e.ambient_light_energy = 0.65
     e.fog_enabled = true
     e.fog_light_color = Color(0.55,0.68,0.72)
-    e.fog_density = 0.0018
+    e.fog_density = 0.0012
+    e.volumetric_fog_enabled = false
     w.environment = e
     add_child(w)
 
@@ -105,6 +116,62 @@ func _island():
         var radius = 17.0 + float(i%3)*1.2
         _tree(Vector3(cos(a)*radius,0,sin(a)*radius),i)
 
+func _scenic_details():
+    # Layered ground patches, boulders, grass and warm path lights add depth without external assets.
+    var grass_a = _mat(Color(0.20, 0.39, 0.22), 1.0)
+    var grass_b = _mat(Color(0.28, 0.46, 0.25), 1.0)
+    var stone_a = _mat(Color(0.34, 0.38, 0.37), 0.95)
+    var stone_b = _mat(Color(0.49, 0.50, 0.44), 0.88)
+    for i in range(54):
+        var angle = float(i) * 2.39996
+        var radius = 4.5 + float((i * 17) % 145) / 10.0
+        var x = cos(angle) * radius
+        var z = sin(angle) * radius
+        if abs(x) < 3.2 or (abs(z + 7.0) < 2.8 and abs(x) < 11.5):
+            continue
+        var tuft = Node3D.new()
+        tuft.position = Vector3(x, 0.0, z)
+        add_child(tuft)
+        for blade in range(3):
+            var grass = MeshInstance3D.new()
+            var blade_mesh = BoxMesh.new()
+            blade_mesh.size = Vector3(0.07, 0.42 + float((i + blade) % 4) * 0.09, 0.055)
+            grass.mesh = blade_mesh
+            grass.material_override = grass_a if (i + blade) % 2 == 0 else grass_b
+            grass.position = Vector3(float(blade - 1) * 0.12, blade_mesh.size.y * 0.5, 0.0)
+            grass.rotation.z = deg_to_rad(float((i * 13 + blade * 31) % 34) - 17.0)
+            tuft.add_child(grass)
+    for i in range(20):
+        var angle = float(i) * 2.4
+        var radius = 7.0 + float((i * 11) % 95) / 10.0
+        var rock = MeshInstance3D.new()
+        var rock_mesh = SphereMesh.new()
+        rock_mesh.radius = 0.55 + float(i % 4) * 0.16
+        rock.mesh = rock_mesh
+        rock.material_override = stone_a if i % 2 == 0 else stone_b
+        rock.position = Vector3(cos(angle) * radius, 0.15, sin(angle) * radius)
+        rock.scale = Vector3(1.3, 0.62, 0.9)
+        rock.rotation.y = angle
+        add_child(rock)
+    for z in [6.0, -10.0]:
+        _path_lantern(Vector3(-3.4, 0.0, z))
+        _path_lantern(Vector3(3.4, 0.0, z))
+
+func _path_lantern(p: Vector3):
+    var dark = _mat(Color(0.16, 0.19, 0.20), 0.55, 0.35)
+    var glow = _mat(Color(1.0, 0.66, 0.24), 0.25, 0.1)
+    glow.emission_enabled = true
+    glow.emission = Color(1.0, 0.36, 0.08)
+    glow.emission_energy_multiplier = 1.25
+    _box("LanternPost", p + Vector3(0, 0.72, 0), Vector3(0.16, 1.44, 0.16), dark, false)
+    _box("LanternGlow", p + Vector3(0, 1.48, 0), Vector3(0.42, 0.42, 0.42), glow, false)
+    var light = OmniLight3D.new()
+    light.position = p + Vector3(0, 1.55, 0)
+    light.light_color = Color(1.0, 0.58, 0.27)
+    light.light_energy = 0.65
+    light.omni_range = 5.5
+    add_child(light)
+
 func _tree(p: Vector3, i: int):
     var trunk = MeshInstance3D.new()
     var cyl = CylinderMesh.new()
@@ -139,6 +206,8 @@ func _ruins():
 func _collectibles():
     var spots=[Vector3(-7,1,5),Vector3(7,1,4),Vector3(-8,1,-6),Vector3(8,1,-9),Vector3(0,1,-16)]
     for i in range(spots.size()):
+        if i < collected:
+            continue
         var a=Area3D.new()
         a.name="Crystal_%d"%i
         a.position=spots[i]
@@ -202,6 +271,7 @@ func _on_crystal(body: Node3D, crystal: Area3D):
     if body!=player or not is_instance_valid(crystal): return
     crystal.queue_free()
     collected+=1
+    _save_progress()
     hud.update_progress(collected,total_crystals)
     if collected==total_crystals:
         hud.show_message("همه نشان‌ها پیدا شدند؛ به دروازه باستانی برو!")
@@ -210,9 +280,31 @@ func _on_portal(body: Node3D):
     if body!=player or finished: return
     if collected>=total_crystals:
         finished=true
+        _save_progress()
         hud.show_message("ماجراجویی کامل شد! جزیره را نجات دادی.")
     else:
         hud.show_message("برای فعال‌کردن دروازه، هر ۵ نشان آبی را پیدا کن.")
+
+func _load_progress():
+    var cfg = ConfigFile.new()
+    var err = cfg.load(save_path)
+    if err == OK:
+        # Missing keys are treated as an older save and safely default to zero.
+        collected = clampi(int(cfg.get_value("progress", "collected", 0)), 0, total_crystals)
+        finished = bool(cfg.get_value("progress", "finished", false))
+    if is_instance_valid(hud):
+        hud.update_progress(collected, total_crystals)
+        if collected == total_crystals:
+            hud.show_message("پیشرفت قبلی بازی بازیابی شد؛ به دروازه برو!")
+
+func _save_progress():
+    var cfg = ConfigFile.new()
+    cfg.set_value("progress", "collected", collected)
+    cfg.set_value("progress", "finished", finished)
+    cfg.set_value("progress", "save_version", 1)
+    var err = cfg.save(save_path)
+    if err != OK:
+        push_warning("Could not save game progress: %s" % err)
 
 func get_player():
     return player

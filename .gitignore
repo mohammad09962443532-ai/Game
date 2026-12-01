@@ -1,0 +1,6 @@
+.release.keystore
+release.keystore
+build/
+.godot/
+.import/
+*.tmp

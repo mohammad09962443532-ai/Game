@@ -35,6 +35,45 @@ func _build():
     head.material_override=hmat
     head.position=Vector3(0,1.92,0)
     add_child(head)
+    # Layered adventurer outfit: shoulders, forearms, belt and a compact backpack.
+    var leather = StandardMaterial3D.new()
+    leather.albedo_color = Color(0.30, 0.18, 0.10)
+    leather.roughness = 0.82
+    var trim = StandardMaterial3D.new()
+    trim.albedo_color = Color(0.78, 0.57, 0.27)
+    trim.metallic = 0.28
+    var pack = MeshInstance3D.new()
+    var pack_mesh = BoxMesh.new()
+    pack_mesh.size = Vector3(0.58, 0.72, 0.28)
+    pack.mesh = pack_mesh
+    pack.material_override = leather
+    pack.position = Vector3(0, 1.02, 0.39)
+    add_child(pack)
+    var belt = MeshInstance3D.new()
+    var belt_mesh = BoxMesh.new()
+    belt_mesh.size = Vector3(0.76, 0.13, 0.48)
+    belt.mesh = belt_mesh
+    belt.material_override = leather
+    belt.position = Vector3(0, 0.72, 0)
+    add_child(belt)
+    for side in [-1.0, 1.0]:
+        var arm = MeshInstance3D.new()
+        var arm_mesh = CapsuleMesh.new()
+        arm_mesh.radius = 0.14
+        arm_mesh.height = 0.72
+        arm.mesh = arm_mesh
+        arm.material_override = bm
+        arm.position = Vector3(side * 0.48, 1.05, 0)
+        arm.rotation.z = deg_to_rad(side * -12.0)
+        add_child(arm)
+        var shoulder = MeshInstance3D.new()
+        var shoulder_mesh = SphereMesh.new()
+        shoulder_mesh.radius = 0.22
+        shoulder.mesh = shoulder_mesh
+        shoulder.material_override = trim
+        shoulder.position = Vector3(side * 0.39, 1.47, 0)
+        shoulder.scale = Vector3(1.0, 0.8, 0.9)
+        add_child(shoulder)
     var collision=CollisionShape3D.new()
     var shape=CapsuleShape3D.new()
     shape.radius=0.42

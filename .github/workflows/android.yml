@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android Update APK
 on:
   workflow_dispatch:
   push:
@@ -6,6 +6,10 @@ on:
 jobs:
   build:
     runs-on: ubuntu-22.04
+    env:
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -32,14 +36,16 @@ jobs:
           wget -q "https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_export_templates.tpz" -O templates.tpz
           unzip -q templates.tpz -d templates
           cp -r templates/templates/* ~/.local/share/godot/export_templates/${V}.stable/
+      - name: Prepare persistent app signing
+        run: python3 scripts/prepare_release.py
       - name: Import project
         run: '"$GODOT_BIN" --headless --editor --path . --quit'
-      - name: Export APK
+      - name: Export signed update APK
         run: |
           mkdir -p build
-          "$GODOT_BIN" --headless --path . --export-debug "Android" build/Habib-Adventure-3D.apk
+          "$GODOT_BIN" --headless --path . --export-release "Android" build/Habib-Adventure-3D.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: Habib-Adventure-3D-APK
+          name: Habib-Adventure-3D-Android-v${{ github.run_number }}
           path: build/Habib-Adventure-3D.apk
           if-no-files-found: error
