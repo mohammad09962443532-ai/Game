@@ -47,8 +47,11 @@ jobs:
       - name: Download Godot
         run: |
           set -euo pipefail
-          V=4.3.3
-          wget -q "https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_linux.x86_64.zip" -O godot.zip
+          V=4.3
+          URL="https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_linux.x86_64.zip"
+          mkdir -p godot-bin
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
+            "$URL" --output godot.zip
           unzip -q godot.zip -d godot-bin
           BIN="$(find godot-bin -type f -name 'Godot*' | head -n 1)"
           test -n "$BIN"
@@ -58,9 +61,11 @@ jobs:
       - name: Install export templates
         run: |
           set -euo pipefail
-          V=4.3.3
+          V=4.3
           mkdir -p ~/.local/share/godot/export_templates/${V}.stable
-          wget -q "https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_export_templates.tpz" -O templates.tpz
+          URL="https://github.com/godotengine/godot/releases/download/${V}-stable/Godot_v${V}-stable_export_templates.tpz"
+          curl --fail --location --retry 5 --retry-all-errors --retry-delay 3 \
+            "$URL" --output templates.tpz
           unzip -q templates.tpz -d templates
           cp -r templates/templates/* ~/.local/share/godot/export_templates/${V}.stable/
 
